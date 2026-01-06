@@ -1,0 +1,465 @@
+-- 🚀 402 Hub: Blox Fruits Farm with Marine Team
+-- Features: Auto Store Fruits + Grab Tools + NotSameServers.json Hop (co 7s) + Marine Team
+-- Added: Fruit counter, runtime tracking, persistent stats, GUI status display
+
+local PlaceID = game.PlaceId
+local AllIDs = {}
+local foundAnything = ""
+local actualHour = os.date("!*t").hour
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local player = game.Players.LocalPlayer
+
+-- ==================== STATS SYSTEM ====================
+local Stats = {
+    TotalFruits = 0,
+    FruitsByType = {},
+    ScriptStartTime = os.time(),
+    LastServerHop = os.time(),
+    TotalServerHops = 0,
+    Messages = {}  -- Store recent messages for GUI
+}
+
+-- Load saved stats
+local function LoadStats()
+    if pcall(function()
+        local saved = HttpService:JSONDecode(readfile("BloxFruitsStats.json"))
+        Stats.TotalFruits = saved.TotalFruits or 0
+        Stats.FruitsByType = saved.FruitsByType or {}
+        Stats.TotalServerHops = saved.TotalServerHops or 0
+        AddGUIMessage("📊 Loaded saved stats: " .. Stats.TotalFruits .. " total fruits")
+    end) then return end
+end
+
+-- Save stats
+local function SaveStats()
+    pcall(function()
+        writefile("BloxFruitsStats.json", HttpService:JSONEncode({
+            TotalFruits = Stats.TotalFruits,
+            FruitsByType = Stats.FruitsByType,
+            TotalServerHops = Stats.TotalServerHops
+        }))
+    end)
+end
+
+-- ==================== GUI SYSTEM ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "402Hub"
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+-- ===== LEFT PANEL: STATS =====
+local StatsFrame = Instance.new("Frame")
+local StatsTitle = Instance.new("TextLabel")
+local StatusText = Instance.new("TextLabel")
+
+StatsFrame.Name = "StatsFrame"
+StatsFrame.Parent = ScreenGui
+StatsFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+StatsFrame.BackgroundTransparency = 0.3
+StatsFrame.BorderSizePixel = 2
+StatsFrame.BorderColor3 = Color3.fromRGB(0, 100, 255)  -- Blue for Marine
+StatsFrame.Position = UDim2.new(0.01, 0, 0.01, 0)
+StatsFrame.Size = UDim2.new(0.25, 0, 0.3, 0)
+StatsFrame.ClipsDescendants = true
+
+-- Title
+StatsTitle.Name = "StatsTitle"
+StatsTitle.Parent = StatsFrame
+StatsTitle.BackgroundColor3 = Color3.fromRGB(0, 50, 150)
+StatsTitle.BackgroundTransparency = 0.2
+StatsTitle.Size = UDim2.new(1, 0, 0.12, 0)
+StatsTitle.Font = Enum.Font.Code
+StatsTitle.Text = "402 Hub - Stats"
+StatsTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+StatsTitle.TextSize = 16
+StatsTitle.TextStrokeTransparency = 0.5
+
+-- Status Text
+StatusText.Name = "StatusText"
+StatusText.Parent = StatsFrame
+StatusText.BackgroundTransparency = 1
+StatusText.Position = UDim2.new(0, 5, 0.12, 5)
+StatusText.Size = UDim2.new(1, -10, 0.88, -10)
+StatusText.Font = Enum.Font.Code
+StatusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+StatusText.TextSize = 13
+StatusText.TextXAlignment = Enum.TextXAlignment.Left
+StatusText.TextYAlignment = Enum.TextYAlignment.Top
+StatusText.TextStrokeTransparency = 0.5
+StatusText.RichText = true
+StatusText.Text = "Loading stats..."
+StatusText.TextWrapped = true
+
+-- ===== RIGHT PANEL: MESSAGES =====
+local MessagesFrame = Instance.new("Frame")
+local MessagesTitle = Instance.new("TextLabel")
+local ScrollFrame = Instance.new("ScrollingFrame")
+local MessageContainer = Instance.new("TextLabel")
+
+MessagesFrame.Name = "MessagesFrame"
+MessagesFrame.Parent = ScreenGui
+MessagesFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+MessagesFrame.BackgroundTransparency = 0.3
+MessagesFrame.BorderSizePixel = 2
+MessagesFrame.BorderColor3 = Color3.fromRGB(255, 100, 0)  -- Orange for messages
+MessagesFrame.Position = UDim2.new(0.27, 0, 0.01, 0)  -- Next to stats frame
+MessagesFrame.Size = UDim2.new(0.25, 0, 0.3, 0)
+MessagesFrame.ClipsDescendants = true
+
+-- Messages Title
+MessagesTitle.Name = "MessagesTitle"
+MessagesTitle.Parent = MessagesFrame
+MessagesTitle.BackgroundColor3 = Color3.fromRGB(150, 50, 0)
+MessagesTitle.BackgroundTransparency = 0.2
+MessagesTitle.Size = UDim2.new(1, 0, 0.12, 0)
+MessagesTitle.Font = Enum.Font.Code
+MessagesTitle.Text = "402 Hub - Logs"
+MessagesTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+MessagesTitle.TextSize = 16
+MessagesTitle.TextStrokeTransparency = 0.5
+
+-- Scroll Frame for Messages
+ScrollFrame.Name = "ScrollFrame"
+ScrollFrame.Parent = MessagesFrame
+ScrollFrame.BackgroundTransparency = 1
+ScrollFrame.Position = UDim2.new(0, 5, 0.12, 5)
+ScrollFrame.Size = UDim2.new(1, -10, 0.88, -10)
+ScrollFrame.ScrollBarThickness = 6
+ScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(100, 100, 100)
+ScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+
+-- Message Container
+MessageContainer.Name = "MessageContainer"
+MessageContainer.Parent = ScrollFrame
+MessageContainer.BackgroundTransparency = 1
+MessageContainer.Size = UDim2.new(1, 0, 0, 0)
+MessageContainer.Font = Enum.Font.Code
+MessageContainer.TextColor3 = Color3.fromRGB(220, 220, 220)
+MessageContainer.TextSize = 12
+MessageContainer.TextXAlignment = Enum.TextXAlignment.Left
+MessageContainer.TextYAlignment = Enum.TextYAlignment.Top
+MessageContainer.TextWrapped = true
+MessageContainer.RichText = true
+MessageContainer.Text = ""
+MessageContainer.AutomaticSize = Enum.AutomaticSize.Y
+
+-- Function to add messages to GUI
+function AddGUIMessage(message)
+    table.insert(Stats.Messages, 1, os.date("%H:%M:%S") .. " | " .. message)
+    
+    -- Keep only last 15 messages
+    if #Stats.Messages > 15 then
+        table.remove(Stats.Messages, 16)
+    end
+    
+    -- Update message display
+    local displayText = ""
+    for i, msg in ipairs(Stats.Messages) do
+        displayText = displayText .. msg .. "\n"
+    end
+    
+    MessageContainer.Text = displayText
+    
+    -- Also print to console
+    print("[402 Hub] " .. message)
+end
+
+-- Update status display
+local function UpdateStatus()
+    local runTime = os.time() - Stats.ScriptStartTime
+    local hours = math.floor(runTime / 3600)
+    local minutes = math.floor((runTime % 3600) / 60)
+    local seconds = runTime % 60
+    
+    local fruitDetails = ""
+    local totalFruitTypes = 0
+    
+    for fruitName, count in pairs(Stats.FruitsByType) do
+        fruitDetails = fruitDetails .. string.format("\n%s: %d", fruitName, count)
+        totalFruitTypes = totalFruitTypes + 1
+    end
+    
+    if fruitDetails == "" then
+        fruitDetails = "\nNone yet"
+    end
+    
+    local statusMessage = string.format(
+        "⏱️ Runtime: %02d:%02d:%02d\n"..
+        "🍎 Total Fruits: %d\n"..
+        "📦 Fruit Types: %d\n"..
+        "🔄 Server Hops: %d\n"..
+        "⚓ Team: Marines\n"..
+        "📊 Fruits:%s",
+        hours, minutes, seconds,
+        Stats.TotalFruits,
+        totalFruitTypes,
+        Stats.TotalServerHops,
+        fruitDetails
+    )
+    
+    StatusText.Text = statusMessage
+end
+
+-- Initialize stats
+LoadStats()
+
+-- Initialize NotSameServers.json
+local File = pcall(function()
+    AllIDs = HttpService:JSONDecode(readfile("NotSameServers.json"))
+    AddGUIMessage("📁 Loaded server history")
+end)
+if not File then
+    table.insert(AllIDs, actualHour)
+    writefile("NotSameServers.json", HttpService:JSONEncode(AllIDs))
+    AddGUIMessage("📁 Created new server history file")
+end
+
+-- === INITIAL SetTeam on Marines ===
+spawn(function()
+    task.wait(1)
+    pcall(function()
+        ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack({
+            [1] = "SetTeam",
+            [2] = "Marines"
+        }))
+        AddGUIMessage("✅ Team Marines set!")
+    end)
+    
+    -- Try again after 2 seconds to ensure team is set
+    task.wait(2)
+    pcall(function()
+        ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack({
+            [1] = "SetTeam",
+            [2] = "Marines"
+        }))
+        AddGUIMessage("✅ Double-checked Team Marines!")
+    end)
+end)
+
+-- === OPTIMIZED: Auto Store Fruits with Stats ===
+spawn(function()
+    local lastChecked = {}
+    AddGUIMessage("🔍 Starting fruit collection...")
+    
+    while true do
+        local charactersFolder = workspace:FindFirstChild("Characters")
+        local characterModel = charactersFolder and charactersFolder:FindFirstChild(player.Name)
+        
+        if characterModel then
+            for _, fruitModel in pairs(characterModel:GetChildren()) do
+                if fruitModel:IsA("Model") and fruitModel:FindFirstChild("Handle") and string.find(fruitModel.Name, "Fruit") then
+                    local fruitName = fruitModel.Name:gsub(" Fruit", "")
+                    
+                    -- Check if we already processed this fruit
+                    if not lastChecked[fruitModel] or os.time() - lastChecked[fruitModel] > 1 then
+                        lastChecked[fruitModel] = os.time()
+                        
+                        -- Record fruit found
+                        AddGUIMessage("🎯 Found: " .. fruitName .. " Fruit")
+                        
+                        -- Update stats
+                        Stats.TotalFruits = Stats.TotalFruits + 1
+                        Stats.FruitsByType[fruitName] = (Stats.FruitsByType[fruitName] or 0) + 1
+                        
+                        -- Save stats immediately
+                        SaveStats()
+                        
+                        -- Update display
+                        UpdateStatus()
+                        
+                        -- Store the fruit
+                        local storeName = fruitName .. "-" .. fruitName
+                        pcall(function()
+                            ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack({
+                                [1] = "StoreFruit",
+                                [2] = storeName,
+                                [3] = fruitModel
+                            }))
+                        end)
+                    end
+                end
+            end
+        end
+        
+        task.wait(0.05)
+    end
+end)
+
+-- === OPTIMIZED: Grab All Tools ===
+spawn(function()
+    local equippedTools = {}
+    AddGUIMessage("🛠️ Starting tool collection...")
+    
+    while true do
+        pcall(function()
+            local toolsFound = 0
+            for _, item in pairs(workspace:GetDescendants()) do
+                if item:IsA("Tool") and item:FindFirstChild("Handle") then
+                    if not equippedTools[item] then
+                        if player.Character and player.Character:FindFirstChild("Humanoid") then
+                            player.Character.Humanoid:EquipTool(item)
+                            equippedTools[item] = true
+                            toolsFound = toolsFound + 1
+                        end
+                    end
+                end
+            end
+            if toolsFound > 0 then
+                AddGUIMessage("🛠️ Collected " .. toolsFound .. " tools")
+            end
+        end)
+        task.wait(0.1)
+    end
+end)
+
+-- === TPReturner Function ===
+function TPReturner()
+    AddGUIMessage("🔍 Searching for servers...")
+    
+    local Site
+    if foundAnything == "" then
+        Site = HttpService:JSONDecode(game:HttpGet('https://games.roblox.com/v1/games/' .. PlaceID .. '/servers/Public?sortOrder=Asc&limit=100'))
+    else
+        Site = HttpService:JSONDecode(game:HttpGet('https://games.roblox.com/v1/games/' .. PlaceID .. '/servers/Public?sortOrder=Asc&limit=100&cursor=' .. foundAnything))
+    end
+    
+    if Site.nextPageCursor and Site.nextPageCursor ~= "null" and Site.nextPageCursor ~= nil then
+        foundAnything = Site.nextPageCursor
+        AddGUIMessage("📄 Found additional server page")
+    end
+    
+    local ID = ""
+    local num = 0
+    for i,v in pairs(Site.data) do
+        local Possible = true
+        ID = tostring(v.id)
+        if tonumber(v.maxPlayers) > tonumber(v.playing) then
+            AddGUIMessage("🎮 Server: " .. v.playing .. "/" .. v.maxPlayers)
+            
+            for _,Existing in pairs(AllIDs) do
+                if num ~= 0 then
+                    if ID == tostring(Existing) then
+                        Possible = false
+                        AddGUIMessage("⚠️ Server " .. ID .. " skipped")
+                    end
+                else
+                    if tonumber(actualHour) ~= tonumber(Existing) then
+                        pcall(function()
+                            delfile("NotSameServers.json")
+                            AllIDs = {}
+                            table.insert(AllIDs, actualHour)
+                            AddGUIMessage("🔄 Cleared old history")
+                        end)
+                    end
+                end
+                num = num + 1
+            end
+            if Possible == true then
+                table.insert(AllIDs, ID)
+                AddGUIMessage("✅ Selected server: " .. ID)
+                
+                pcall(function()
+                    writefile("NotSameServers.json", HttpService:JSONEncode(AllIDs))
+                    
+                    -- Update hop stats
+                    Stats.TotalServerHops = Stats.TotalServerHops + 1
+                    Stats.LastServerHop = os.time()
+                    SaveStats()
+                    
+                    AddGUIMessage("🚀 Teleporting...")
+                    TeleportService:TeleportToPlaceInstance(PlaceID, ID, player)
+                end)
+                return
+            end
+        end
+    end
+    
+    AddGUIMessage("❌ No servers found, retrying...")
+end
+
+-- === SERVER HOP Every 7 Seconds ===
+spawn(function()
+    task.wait(5)  -- Initial delay
+    AddGUIMessage("⏰ Server hop active (7s)")
+    
+    while true do
+        task.wait(7)
+        
+        AddGUIMessage("⏰ Time for server hop!")
+        
+        -- Reload AllIDs for safety
+        pcall(function()
+            AllIDs = HttpService:JSONDecode(readfile("NotSameServers.json"))
+        end)
+        
+        foundAnything = ""
+        
+        -- SetTeam BEFORE hop (Marines)
+        pcall(function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack({
+                [1] = "SetTeam",
+                [2] = "Marines"
+            }))
+            AddGUIMessage("✅ SetTeam Marines")
+        end)
+        
+        AddGUIMessage("🔄 Looking for new server...")
+        
+        -- Server hop
+        pcall(TPReturner)
+        if foundAnything ~= "" then
+            pcall(TPReturner)
+        end
+        
+        AddGUIMessage("🔄 Hop completed")
+    end
+end)
+
+-- === AUTO-SAVE Every 30 Seconds ===
+spawn(function()
+    while true do
+        task.wait(30)
+        SaveStats()
+        AddGUIMessage("💾 Stats saved")
+        UpdateStatus()
+    end
+end)
+
+-- === INITIAL DISPLAY ===
+AddGUIMessage("========================")
+AddGUIMessage("🚀 402 Hub ACTIVATED!")
+AddGUIMessage("📊 Previous fruits: " .. Stats.TotalFruits)
+AddGUIMessage("💾 Auto-save: ON")
+AddGUIMessage("⚓ Team: Marines")
+AddGUIMessage("========================")
+UpdateStatus()
+
+-- === CLEANUP ON LEAVE ===
+game:GetService("Players").PlayerRemoving:Connect(function(leavingPlayer)
+    if leavingPlayer == player then
+        SaveStats()
+        AddGUIMessage("💾 Final save before leaving!")
+        task.wait(0.5)
+    end
+end)
+
+-- === TOGGLE GUI WITH RIGHTCTRL ===
+local UIS = game:GetService("UserInputService")
+local guiVisible = true
+
+UIS.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed then
+        if input.KeyCode == Enum.KeyCode.RightControl then
+            guiVisible = not guiVisible
+            StatsFrame.Visible = guiVisible
+            MessagesFrame.Visible = guiVisible
+            AddGUIMessage(guiVisible and "📊 GUI shown" or "📊 GUI hidden")
+        end
+    end
+end)
+
+AddGUIMessage("ℹ️ RightCtrl: Show/Hide GUI")
+AddGUIMessage("🚀 402 Hub: Fruits + Tools + Marine + Hop 7s ⚓")
